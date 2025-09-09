@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Password Strength Visualizer</title>
+  <style>
+    :root {
+      --bg: #0b0f14;      /* deep slate */
+      --card: #0f1620;    /* panel */
+      --ink: #e7eef7;     /* text */
+      --muted: #9bb0c3;   /* secondary text */
+      --ok: #29b46f;      /* good */
+      --warn: #f0b429;    /* warn */
+      --bad: #e55353;     /* bad */
+      --accent: #6aa0ff;  /* accent */
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; background: radial-gradient(60% 100% at 10% 0%, #0d1520 0%, #0b0f14 60%, #0a0d12 100%);
+      color: var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      display: grid; place-items: start center; padding: 40px 16px;
+    }
+    .app { width: 100%; max-width: 900px; }
+    .title { font-size: clamp(24px, 3vw, 34px); font-weight: 700; letter-spacing: 0.3px; margin: 0 0 8px; }
+    .subtitle { color: var(--muted); margin: 0 0 24px; }
+
+    .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: linear-gradient(180deg, rgba(255,255,255,0.04), transparent 60%) , var(--card);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 18px; padding: 18px; box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+    }
+    .row { display: flex; gap: 12px; align-items: center; }
+    .row > * { flex: 1; }
+
+    label { font-weight: 600; font-size: 14px; color: var(--muted); }
+    input[type="password"], input[type="text"] {
+      width: 100%; padding: 14px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.12);
+      background: #0b121b; color: var(--ink); font-size: 16px; outline: none;
+    }
+    .toggle {
+      display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted);
+      user-select: none; cursor: pointer;
+    }
+
+    .meter {
+      height: 14px; width: 100%; background: rgba(255,255,255,0.07); border-radius: 999px; overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.12);
+    }
+    .meter > span { display: block; height: 100%; width: 0%; transition: width 200ms ease; }
+
+    .bad { background: linear-gradient(90deg, #7a1f1f, var(--bad)); }
+    .warn { background: linear-gradient(90deg, #664b00, var(--warn)); }
+    .ok { background: linear-gradient(90deg, #0f6a3e, var(--ok)); }
+    .great { background: linear-gradient(90deg, #0f4b6a, #3bd3ff); }
+
+    .pill { display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:999px; font-size:12px; font-weight:600; letter-spacing:.2px; border:1px solid rgba(255,255,255,0.12); color: var(--muted); }
+    .pill strong { color: var(--ink); }
+
+    .list { margin: 12px 0 0; padding: 0; list-style: none; }
+    .list li { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-top: 1px dashed rgba(255,255,255,0.06); }
+    .list li:first-child { border-top: none; }
+
+    .status { font-weight:700; }
+
+    .btn { appearance: none; border: 1px solid rgba(255,255,255,0.12); background: #0b121b; color: var(--ink); border-radius: 12px; padding: 10px 12px; cursor:pointer; }
+    .btn:disabled { opacity: .6; cursor: not-allowed; }
+    code { background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 6px; }
+    .muted { color: var(--muted); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1 class="title">Password Strength Visualizer</h1>
+    <p class="subtitle">Real‑time entropy, estimated crack time, pattern findings, and breach exposure via Have I Been Pwned (k‑anonymity).</p>
+
+    <div class="grid">
+      <!-- Left: Input and meter -->
+      <section class="card">
+        <div class="row" style="gap:10px; align-items:center;">
+          <label for="pw">Password</label>
+          <label class="toggle"><input id="show" type="checkbox" /> Show</label>
+        </div>
+        <input id="pw" type="password" autocomplete="off" spellcheck="false" placeholder="Type here…" />
+
+        <div style="margin:14px 0 8px; display:flex; align-items:center; gap:10px;">
+          <div class="meter" aria-label="strength"><span id="bar" class="bad"></span></div>
+          <span id="grade" class="pill"><strong>Weak</strong></span>
+        </div>
+
+        <div class="row" style="margin-top: 10px;">
+          <div class="pill"><span>Entropy</span> <strong><span id="entropy">0</span> bits</strong></div>
+          <div class="pill"><span>Guess space</span> <strong class="mono" id="space">1</strong></div>
+        </div>
+
+        <div class="row" style="margin-top: 10px;">
+          <label class="toggle"><input id="offline" type="radio" name="mode" checked /> Offline fast hash (10<sup>10</sup> g/s)</label>
+          <label class="toggle"><input id="online" type="radio" name="mode" /> Online throttled (100 g/s)</label>
+        </div>
+
+        <div class="row" style="margin-top: 10px;">
+          <div class="pill"><span>Est. crack time</span> <strong id="time">—</strong></div>
+          <button id="hibpBtn" class="btn" disabled>Check HIBP</button>
+        </div>
+        <p class="muted" style="margin-top:8px; font-size:12px">HIBP check uses <span class="mono">SHA‑1</span> prefix search with <code>Add-Padding: true</code>. Passwords are never sent in full.</p>
+      </section>
+
+      <!-- Right: Findings -->
+      <aside class="card">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <h3 style="margin:0;">Findings</h3>
+          <span id="pwned" class="pill">Breach status: <strong>Unknown</strong></span>
+        </div>
+        <ul id="findings" class="list"></ul>
+      </aside>
+    </div>
+
+    <section class="card" style="margin-top:16px;">
+      <h3 style="margin-top:0;">How this rates strength</h3>
+      <p class="muted">Entropy is approximated as <code>length × log2(characterSet)</code> based on the classes present (lower/upper/digit/symbol). Findings apply penalties for dictionary words, repeats, sequences, dates, and leetspeak substitutions. Treat results as guidance, not guarantees.</p>
+    </section>
+  </div>
+
+  <script>
+    // --- Small common wordlist (you can swap this for a larger one) ---
+    const COMMON = new Set([
+      'password','qwerty','letmein','admin','welcome','monkey','dragon','football','baseball','iloveyou','abc123','1q2w3e4r','sunshine','princess','login','passw0rd','p@ssw0rd','p4ssw0rd'
+    ]);
+
+    const pw = document.getElementById('pw');
+    const show = document.getElementById('show');
+    const bar = document.getElementById('bar');
+    const grade = document.getElementById('grade');
+    const entropyEl = document.getElementById('entropy');
+    const spaceEl = document.getElementById('space');
+    const timeEl = document.getElementById('time');
+    const findingsEl = document.getElementById('findings');
+    const pwnedEl = document.getElementById('pwned');
+    const hibpBtn = document.getElementById('hibpBtn');
+    const offline = document.getElementById('offline');
+    const online = document.getElementById('online');
+
+    show.addEventListener('change', () => {
+      pw.type = show.checked ? 'text' : 'password';
+    });
+
+    function charSetSize(s) {
+      let size = 0;
+      const hasLower = /[a-z]/.test(s); if (hasLower) size += 26;
+      const hasUpper = /[A-Z]/.test(s); if (hasUpper) size += 26;
+      const hasDigit = /\d/.test(s);  if (hasDigit) size += 10;
+      const hasSymbol = /[^\da-zA-Z]/.test(s); if (hasSymbol) size += 33; // rough ASCII symbol count
+      // crude boost for extended unicode
+      const hasUnicodeBeyondAscii = /[\u0080-\uFFFF]/.test(s); if (hasUnicodeBeyondAscii) size += 1000;
+      return Math.max(size, 1);
+    }
+
+    function log2(x){ return Math.log(x)/Math.log(2); }
+
+    function estimateEntropy(s) {
+      const cs = charSetSize(s);
+      return s.length * log2(cs);
+    }
+
+    function humanizeNumber(n) {
+      if (!isFinite(n) || n <= 0) return '—';
+      const units = ['','K','M','B','T','Q'];
+      let u = 0; while (n >= 1000 && u < units.length-1) { n/=1000; u++; }
+      return `${n.toFixed(1)}${units[u]}`;
+    }
+
+    function secondsToHuman(seconds) {
+      if (!isFinite(seconds) || seconds < 1) return '<1 second';
+      const units = [
+        ['year', 365*24*3600],
+        ['day', 24*3600],
+        ['hour', 3600],
+        ['min', 60],
+        ['sec', 1]
+      ];
+      let out = [];
+      for (const [name, s] of units) {
+        const v = Math.floor(seconds / s);
+        if (v > 0) { out.push(v + ' ' + name + (v>1?'s':'')); seconds -= v*s; }
+        if (out.length === 2) break; // concise
+      }
+      return out.join(' ');
+    }
+
+    function leetNormalize(s){
+      // normalize common leetspeak to improve dictionary detection
+      return s
+        .toLowerCase()
+        .replace(/[@]/g, 'a')
+        .replace(/[!1l|]/g, 'i')
+        .replace(/[3]/g, 'e')
+        .replace(/[0]/g, 'o')
+        .replace(/[5$]/g, 's')
+        .replace(/[7]/g, 't');
+    }
+
+    function findPatterns(s){
+      const out = [];
+      if (s.length === 0) return out;
+
+      // 1) dictionary / word pieces
+      const norm = leetNormalize(s);
+      for (const w of COMMON) {
+        if (norm.includes(w)) {
+          out.push({sev:'bad', msg:`Contains common word fragment: “${w}”`});
+          break;
+        }
+      }
+
+      // 2) repeats
+      if(/(.)\1{2,}/.test(s)) out.push({sev:'warn', msg:'Contains repeated characters (e.g., aaa, 111)'});
+
+      // 3) sequences (ascending or descending)
+      const asc = 'abcdefghijklmnopqrstuvwxyz0123456789';
+      const desc = asc.split('').reverse().join('');
+      const low = s.toLowerCase();
+      for (let i=0;i<low.length-2;i++){
+        const chunk = low.slice(i,i+4);
+        if (asc.includes(chunk) || desc.includes(chunk)) { out.push({sev:'warn', msg:'Contains sequential patterns (e.g., abcd, 4321)'}); break; }
+      }
+
+      // 4) dates like 1990, 2024, 12-25-1999, 010190, etc.
+      if(/(19\d{2}|20\d{2})/.test(s) || /(0[1-9]|1[0-2])[\/-]?(0[1-9]|[12]\d|3[01])[\/-]?\d{2,4}/.test(s)){
+        out.push({sev:'warn', msg:'Looks like it may contain a date'});
+      }
+
+      // 5) keyboard rows
+      if(/qwerty|asdf|zxcv|wasd/i.test(s)) out.push({sev:'bad', msg:'Contains keyboard row pattern'});
+
+      return out;
+    }
+
+    function scoreToGrade(score){
+      // score in [0..100]
+      if (score < 30) return ['Weak','bad'];
+      if (score < 60) return ['Fair','warn'];
+      if (score < 80) return ['Strong','ok'];
+      return ['Great','great'];
+    }
+
+    function update() {
+      const s = pw.value;
+      hibpBtn.disabled = s.length === 0;
+
+      let bits = estimateEntropy(s);
+      let penalties = 0;
+      const findings = findPatterns(s);
+      for (const f of findings){
+        if (f.sev === 'bad') penalties += 15; else if (f.sev==='warn') penalties += 8;
+      }
+      // tiny length encouragement/penalty
+      if (s.length >= 16) bits += 5; else if (s.length <= 8) bits -= 5;
+      bits = Math.max(bits, 0);
+
+      // normalize bits (~0..120) to 0..100 score
+      const score = Math.max(0, Math.min(100, Math.round((bits / 120) * 100) - penalties));
+      const [label, cls] = scoreToGrade(score);
+
+      bar.className = cls;
+      bar.style.width = score + '%';
+      grade.innerHTML = `<strong>${label}</strong>`;
+
+      entropyEl.textContent = bits.toFixed(1);
+      const space = Math.pow(2, Math.min(bits, 128)); // cap to avoid Infinity
+      spaceEl.textContent = space > 1e21 ? `${space.toExponential(2)}` : humanizeNumber(space);
+
+      const gps = offline.checked ? 1e10 : 100; // guesses per second
+      const seconds = Math.pow(2, bits) / gps; // naive brute-force estimate
+      timeEl.textContent = seconds > 1e21 ? 'astronomical' : secondsToHuman(seconds);
+
+      findingsEl.innerHTML = findings.length ? '' : '<li class="muted">No obvious weaknesses detected.</li>';
+      for (const f of findings) {
+        const color = f.sev==='bad'? 'var(--bad)' : f.sev==='ok'? 'var(--ok)' : 'var(--warn)';
+        const li = document.createElement('li');
+        li.innerHTML = `<span class="pill" style="border-color:${color}; color:${color}">${f.sev.toUpperCase()}</span><div>${f.msg}</div>`;
+        findingsEl.appendChild(li);
+      }
+
+      // reset breach status on input
+      pwnedEl.innerHTML = 'Breach status: <strong>Unknown</strong>';
+      pwnedEl.style.borderColor = 'rgba(255,255,255,0.12)';
+    }
+
+    pw.addEventListener('input', update);
+    offline.addEventListener('change', update);
+    online.addEventListener('change', update);
+
+    // --- HIBP k-anonymity check ---
+    async function sha1Hex(str) {
+      const enc = new TextEncoder();
+      const data = enc.encode(str);
+      const digest = await crypto.subtle.digest('SHA-1', data);
+      const bytes = new Uint8Array(digest);
+      return Array.from(bytes).map(b => b.toString(16).padStart(2,'0')).join('').toUpperCase();
+    }
+
+    async function checkHIBP() {
+      const s = pw.value;
+      if (!s) return;
+      try {
+        hibpBtn.disabled = true; hibpBtn.textContent = 'Checking…';
+        const sha1 = await sha1Hex(s);
+        const prefix = sha1.slice(0,5);
+        const suffix = sha1.slice(5);
+        const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
+          headers: { 'Add-Padding': 'true' }
+        });
+        if (!res.ok) throw new Error('HIBP request failed');
+        const text = await res.text();
+        let count = 0;
+        for (const line of text.split('\n')){
+          const [suf, n] = line.trim().split(':');
+          if (suf === suffix) { count = parseInt(n, 10) || 0; break; }
+        }
+        if (count > 0) {
+          pwnedEl.innerHTML = `Breach status: <strong style="color: var(--bad)">Found (${count.toLocaleString()} times)</strong>`;
+          pwnedEl.style.borderColor = 'var(--bad)';
+        } else {
+          pwnedEl.innerHTML = 'Breach status: <strong style="color: var(--ok)">Not found</strong>';
+          pwnedEl.style.borderColor = 'var(--ok)';
+        }
+      } catch (e) {
+        console.error(e);
+        pwnedEl.innerHTML = 'Breach status: <strong style="color: var(--warn)">Error</strong>';
+        pwnedEl.style.borderColor = 'var(--warn)';
+      } finally {
+        hibpBtn.disabled = false; hibpBtn.textContent = 'Check HIBP';
+      }
+    }
+
+    hibpBtn.addEventListener('click', checkHIBP);
+
+    // initial render
+    update();
+  </script>
+</body>
+</html>
